@@ -1,5 +1,47 @@
-import { App, Modal, Setting } from "obsidian";
+import { AbstractInputSuggest, App, Modal, Setting } from "obsidian";
 import type { Plan, PlanItem } from "./core/types";
+
+interface FolderChoice {
+	path: string;
+	create: boolean;
+}
+
+/** Searchable, scrollable folder list with an option to create the folder you typed. */
+class FolderSuggest extends AbstractInputSuggest<FolderChoice> {
+	constructor(
+		app: App,
+		private inputEl: HTMLInputElement,
+		private folders: string[],
+	) {
+		super(app, inputEl);
+	}
+
+	getSuggestions(query: string): FolderChoice[] {
+		const typed = query.trim().replace(/\/+$/, "");
+		const q = typed.toLowerCase();
+		const matches: FolderChoice[] = this.folders
+			.filter((f) => f.toLowerCase().includes(q))
+			.map((path) => ({ path, create: false }));
+		if (typed && !this.folders.some((f) => f.toLowerCase() === q)) matches.unshift({ path: typed, create: true });
+		return matches;
+	}
+
+	renderSuggestion(choice: FolderChoice, el: HTMLElement): void {
+		if (choice.create) {
+			el.addClass("inbox-filer-create");
+			el.setText(`+ Create new folder "${choice.path}"`);
+		} else {
+			el.setText(choice.path);
+		}
+	}
+
+	selectSuggestion(choice: FolderChoice): void {
+		this.setValue(choice.path);
+		// The row listens for "input" to save the folder and tick the note.
+		this.inputEl.dispatchEvent(new Event("input"));
+		this.close();
+	}
+}
 
 export class PreviewModal extends Modal {
 	private items: PlanItem[];
@@ -34,12 +76,8 @@ export class PreviewModal extends Modal {
 			});
 		}
 
-		const listId = "inbox-filer-folders";
-		const datalist = contentEl.createEl("datalist", { attr: { id: listId } });
-		for (const f of this.folders) datalist.createEl("option", { attr: { value: f } });
-
 		const list = contentEl.createDiv({ cls: "inbox-filer-list" });
-		for (const item of this.items) this.renderRow(list, item, listId);
+		for (const item of this.items) this.renderRow(list, item);
 
 		if (this.plan.skipped.length) {
 			const details = contentEl.createEl("details", { cls: "inbox-filer-skipped" });
@@ -66,7 +104,7 @@ export class PreviewModal extends Modal {
 		this.updateButton();
 	}
 
-	private renderRow(parent: HTMLElement, item: PlanItem, listId: string): void {
+	private renderRow(parent: HTMLElement, item: PlanItem): void {
 		const row = parent.createDiv({ cls: `inbox-filer-row inbox-filer-${item.source}` });
 
 		const check = row.createEl("input", { type: "checkbox", cls: "inbox-filer-check" });
@@ -87,9 +125,10 @@ export class PreviewModal extends Modal {
 		const folder = fields.createEl("input", {
 			type: "text",
 			cls: "inbox-filer-folder",
-			attr: { list: listId, placeholder: "Choose a folder", "aria-label": `Folder for ${item.basename}` },
+			attr: { placeholder: "Choose or create a folder", "aria-label": `Folder for ${item.basename}` },
 		});
 		folder.value = item.folder;
+		new FolderSuggest(this.app, folder, this.folders);
 		folder.addEventListener("input", () => {
 			item.folder = folder.value.trim().replace(/\/+$/, "");
 			if (item.folder && !item.include) {

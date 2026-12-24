@@ -101,3 +101,8 @@
 		grid-column: 2;
 	}
 }
+
+.suggestion-item.inbox-filer-create {
+	color: var(--text-accent);
+	font-weight: var(--font-semibold);
+}
